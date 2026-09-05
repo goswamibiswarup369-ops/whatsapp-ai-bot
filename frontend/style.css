@@ -1,0 +1,230 @@
+:root {
+  --bg: #0f1117;
+  --card: #171a23;
+  --card-2: #1e2230;
+  --text: #eef0f4;
+  --muted: #9aa1b2;
+  --accent: #25d366; /* WhatsApp green */
+  --accent-2: #6c8cff;
+  --danger: #ff5c72;
+  --border: #2a2f3d;
+  --radius: 12px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+
+.hidden { display: none !important; }
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 28px;
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar h1 {
+  font-size: 18px;
+  margin: 0;
+  color: var(--accent);
+}
+
+.status-badge {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+}
+
+.status-starting { color: var(--muted); }
+.status-qr { color: var(--accent-2); border-color: var(--accent-2); }
+.status-ready { color: var(--accent); border-color: var(--accent); }
+.status-disconnected { color: var(--danger); border-color: var(--danger); }
+
+.qr-section {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 60px 20px;
+}
+
+.qr-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 32px;
+  text-align: center;
+}
+
+.qr-card img {
+  width: 260px;
+  height: 260px;
+  margin-top: 16px;
+  border-radius: 8px;
+  background: white;
+  padding: 10px;
+}
+
+.muted { color: var(--muted); font-size: 13px; }
+
+.dashboard {
+  padding: 24px 32px;
+}
+
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.stat-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  text-align: center;
+}
+
+.stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.stat-label {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: 340px 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.settings-column, .log-column {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+}
+
+h2 {
+  font-size: 15px;
+  margin-top: 0;
+  color: var(--text);
+}
+
+.setting-row {
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+label { font-size: 13px; color: var(--muted); }
+
+.switch-label {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+input[type="text"], textarea {
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+  resize: vertical;
+}
+
+input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--accent);
+  color: #06331c;
+}
+
+button:hover { filter: brightness(1.08); }
+
+.save-confirm {
+  margin-left: 10px;
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.message-log {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 560px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.log-item {
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  animation: slideIn 0.2s ease;
+}
+
+.log-item.incoming { border-left: 3px solid var(--accent-2); }
+.log-item.outgoing { border-left: 3px solid var(--accent); }
+
+.log-meta {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+
+.log-tag {
+  font-weight: 600;
+}
+
+.log-tag.incoming { color: var(--accent-2); }
+.log-tag.outgoing { color: var(--accent); }
+
+@keyframes slideIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 800px) {
+  .stats-row { grid-template-columns: repeat(2, 1fr); }
+  .columns { grid-template-columns: 1fr; }
+}

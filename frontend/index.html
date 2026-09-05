@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WhatsApp AI Bot — Dashboard</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+
+<div id="app">
+  <header class="topbar">
+    <h1>WhatsApp AI Bot</h1>
+    <div id="statusBadge" class="status-badge status-starting">Starting…</div>
+  </header>
+
+  <!-- Shown only while waiting for QR scan -->
+  <section id="qrSection" class="qr-section hidden">
+    <div class="qr-card">
+      <h2>Scan to connect</h2>
+      <p class="muted">WhatsApp app → Settings → Linked Devices → Link a Device</p>
+      <img id="qrImage" alt="WhatsApp QR code" />
+    </div>
+  </section>
+
+  <!-- Main dashboard, shown once connected -->
+  <main id="dashboard" class="dashboard hidden">
+
+    <section class="stats-row">
+      <div class="stat-card">
+        <div class="stat-value" id="statTotal">0</div>
+        <div class="stat-label">Total messages</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statToday">0</div>
+        <div class="stat-label">Today</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statChats">0</div>
+        <div class="stat-label">Active chats</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statOutgoing">0</div>
+        <div class="stat-label">AI replies sent</div>
+      </div>
+    </section>
+
+    <section class="columns">
+      <div class="settings-column">
+        <h2>Settings</h2>
+
+        <div class="setting-row">
+          <label class="switch-label">
+            <input type="checkbox" id="botEnabled" />
+            <span>Bot enabled (auto-reply on/off)</span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <label class="switch-label">
+            <input type="checkbox" id="replyInGroups" />
+            <span>Reply in group chats</span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <label for="systemPrompt">AI personality / instructions</label>
+          <textarea id="systemPrompt" rows="5"></textarea>
+        </div>
+
+        <div class="setting-row">
+          <label for="ignoreNumbers">Never auto-reply to (comma-separated numbers)</label>
+          <input type="text" id="ignoreNumbers" placeholder="15551234567,919876543210" />
+        </div>
+
+        <button id="saveSettingsBtn">Save Settings</button>
+        <span id="saveConfirm" class="save-confirm hidden">Saved ✓</span>
+      </div>
+
+      <div class="log-column">
+        <h2>Live Message Log</h2>
+        <ul id="messageLog" class="message-log"></ul>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
