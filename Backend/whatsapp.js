@@ -26,7 +26,33 @@ const COOLDOWN_MS = 60000; // 1 minute cooldown after a 429
 // Short in-memory conversation context per chat (last few turns), so
 // replies stay coherent. Not persisted — the DB log is the durable record.
 const conversationHistory = new Map();
-const MAX_HISTORY_MESSAGES = 10;
+const MAX_HISTORY_MESSAGES = 4;
+const MAX_TRACKED_CHATS = 100;
+const HISTORY_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+
+function recordHistory(chatId, role, content) {
+  const now = Date.now();
+  const existing = conversationHistory.get(chatId) || {
+    updatedAt: now,
+    messages: [],
+  };
+  existing.updatedAt = now;
+  existing.messages.push({ role, content });
+  existing.messages = existing.messages.slice(-MAX_HISTORY_MESSAGES * 2);
+  conversationHistory.set(chatId, existing);
+
+  // Evict expired or excess entries to bound memory on 512 MB instances.
+  for (const [key, entry] of conversationHistory.entries()) {
+    if (now - entry.updatedAt > HISTORY_TTL_MS) {
+      conversationHistory.delete(key);
+    }
+  }
+  while (conversationHistory.size > MAX_TRACKED_CHATS) {
+    const oldestKey = conversationHistory.keys().next().value;
+    if (!oldestKey) break;
+    conversationHistory.delete(oldestKey);
+  }
+}
 
 function findChromeExecutable() {
   if (
@@ -84,7 +110,6 @@ const puppeteerArgs = [
   "--mute-audio",
   "--no-first-run",
   "--safebrowsing-disable-auto-download",
-  "--js-flags=--max-old-space-size=256",
 ];
 
 const authDataPath = process.env.WWEBJS_AUTH_PATH || "./session";
@@ -96,11 +121,6 @@ const client = new Client({
     executablePath: chromePath,
     args: puppeteerArgs,
     timeout: 60000,
-  },
-  webVersionCache: {
-    type: "remote",
-    remotePath:
-      "https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/{version}.html",
   },
 });
 
@@ -185,8 +205,12 @@ function prepareSession() {
 }
 
 client.on("qr", async (qr) => {
-  const qrDataUrl = await QRCode.toDataURL(qr);
-  bus.emit("qr", qrDataUrl);
+  try {
+    const qrDataUrl = await QRCode.toDataURL(qr);
+    bus.emit("qr", qrDataUrl);
+  } catch (err) {
+    console.error(`[${ts()}] Failed to generate QR code: ${err.message}`);
+  }
 });
 
 client.on("ready", () => {
@@ -219,14 +243,9 @@ client.on("message", async (msg) => {
     const isGroup =
       msg.from.endsWith("@g.us") || msg.from.endsWith("@newsletter");
 
-    let chat = null;
-    try {
-      chat = await msg.getChat();
-    } catch (e) {
-      console.warn(`[${ts()}] getChat() failed for ${msg.from}: ${e.message}`);
-    }
-
-    const chatName = (chat && (chat.name || chat.contactName)) || senderNumber;
+    const chatName =
+      (msg._data && (msg._data.notifyName || msg._data.pushName)) ||
+      senderNumber;
 
     logMessage(msg.from, chatName, "incoming", body);
     bus.emit("message_logged", {
@@ -250,11 +269,6 @@ client.on("message", async (msg) => {
 
     const reply = await getAIReply(msg.from, body);
 
-    if (chat && typeof chat.sendStateTyping === "function") {
-      try {
-        await chat.sendStateTyping();
-      } catch (_) {}
-    }
     await new Promise((r) => setTimeout(r, 800 + Math.random() * 800));
 
     let sendTarget = msg.from;
@@ -299,7 +313,8 @@ client.on("message", async (msg) => {
 
 async function getAIReply(chatId, userMessage) {
   const systemPrompt = getSetting("system_prompt");
-  const history = conversationHistory.get(chatId) || [];
+  const entry = conversationHistory.get(chatId);
+  const history = entry ? entry.messages : [];
 
   const messages = [
     {
@@ -311,8 +326,8 @@ async function getAIReply(chatId, userMessage) {
     },
   ];
 
-  for (const entry of history) {
-    messages.push({ role: entry.role, content: entry.content });
+  for (const item of history) {
+    messages.push({ role: item.role, content: item.content });
   }
   messages.push({ role: "user", content: userMessage });
 
@@ -360,9 +375,8 @@ async function getAIReply(chatId, userMessage) {
         throw new Error("Groq returned an empty reply");
       }
 
-      history.push({ role: "user", content: userMessage });
-      history.push({ role: "assistant", content: reply });
-      conversationHistory.set(chatId, history.slice(-MAX_HISTORY_MESSAGES * 2));
+      recordHistory(chatId, "user", userMessage);
+      recordHistory(chatId, "assistant", reply);
 
       return reply;
     } catch (err) {
@@ -396,8 +410,10 @@ async function getAIReply(chatId, userMessage) {
 }
 
 // ---------- start with lock recovery ----------
-const MAX_INIT_ATTEMPTS = 5;
-const INIT_RETRY_DELAY_MS = 3000;
+const MAX_INIT_ATTEMPTS = 3;
+const INIT_RETRY_DELAY_MS = 5000;
+let isInitializing = false;
+let isShuttingDown = false;
 
 function start() {
   if (!GROQ_API_KEY) {
@@ -410,52 +426,58 @@ function start() {
 }
 
 function initializeWithRetry(attempt) {
+  if (isInitializing || isShuttingDown) return;
+  isInitializing = true;
+
   prepareSession();
   console.log(
     `[${ts()}] Initializing WhatsApp client (attempt ${attempt}/${MAX_INIT_ATTEMPTS})...`,
   );
 
-  client.initialize().catch((err) => {
-    const reason = (err && err.message) || String(err);
-    console.error(`[${ts()}] WhatsApp client failed to initialize: ${reason}`);
-
-    const isLockError =
-      reason.toLowerCase().includes("browser is already running") ||
-      reason.toLowerCase().includes("lockfile") ||
-      reason.toLowerCase().includes("singleton") ||
-      reason.toLowerCase().includes("devtoolsactiveport") ||
-      reason.toLowerCase().includes("processsingleton");
-
-    if (isLockError && attempt < MAX_INIT_ATTEMPTS) {
-      console.log(
-        `[${ts()}] Session lock detected — cleaning up and retrying in ${INIT_RETRY_DELAY_MS / 1000}s...`,
+  client
+    .initialize()
+    .then(() => {
+      isInitializing = false;
+    })
+    .catch(async (err) => {
+      isInitializing = false;
+      const reason = (err && err.message) || String(err);
+      console.error(
+        `[${ts()}] WhatsApp client failed to initialize: ${reason}`,
       );
-      setTimeout(() => initializeWithRetry(attempt + 1), INIT_RETRY_DELAY_MS);
-      return;
-    }
+      if (err && err.stack) {
+        console.error(err.stack.split("\n").slice(0, 6).join("\n"));
+      }
 
-    bus.emit("disconnected", `init failed: ${reason}`);
+      // Close any half-open browser before retrying so RAM does not pile up.
+      try {
+        if (client.pupBrowser) {
+          await client.pupBrowser.close();
+        }
+      } catch (_) {}
 
-    if (
-      reason.toLowerCase().includes("auth") ||
-      reason.toLowerCase().includes("timeout")
-    ) {
-      console.log(
-        `[${ts()}] Session likely invalid — restarting client in 5s to regenerate QR...`,
-      );
-      setTimeout(() => {
-        prepareSession();
-        client.initialize().catch((e2) => {
-          console.error(`[${ts()}] Retry initialize failed: ${e2.message}`);
-          bus.emit("disconnected", `retry failed: ${e2.message}`);
-        });
-      }, 5000);
-    }
-  });
+      const isLockError =
+        reason.toLowerCase().includes("browser is already running") ||
+        reason.toLowerCase().includes("lockfile") ||
+        reason.toLowerCase().includes("singleton") ||
+        reason.toLowerCase().includes("devtoolsactiveport") ||
+        reason.toLowerCase().includes("processsingleton");
+
+      if (isLockError && attempt < MAX_INIT_ATTEMPTS && !isShuttingDown) {
+        console.log(
+          `[${ts()}] Session lock detected — cleaning up and retrying in ${INIT_RETRY_DELAY_MS / 1000}s...`,
+        );
+        setTimeout(() => initializeWithRetry(attempt + 1), INIT_RETRY_DELAY_MS);
+        return;
+      }
+
+      bus.emit("disconnected", `init failed: ${reason}`);
+    });
 }
 
 // ---------- graceful shutdown ----------
 async function shutdown() {
+  isShuttingDown = true;
   try {
     if (client.pupBrowser) {
       await client.pupBrowser.close();
