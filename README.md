@@ -1,108 +1,105 @@
-# WhatsApp AI Bot
+WhatsApp AI Bot
 
-### A private, self-hosted WhatsApp bot powered by AI
+A self-hosted WhatsApp bot powered by Groq's llama-3.3-70b-versatile model and whatsapp-web.js, with a live web dashboard for monitoring connection status, viewing message logs, and scanning the QR code.
 
-Built by [Biswarup Goswami](https://github.com/goswamibiswarup369-ops)
+Live Demo / Dashboard: https://whatsapp-ai-bot-1-5gds.onrender.com
 
-Repo: [chat-Bot](https://github.com/goswamibiswarup369-ops/chat-Bot)
+Author: Biswarup Goswami
 
----
+Repository: chat-Bot
 
-## 🌟 About
+Overview
 
-This is a personal WhatsApp bot that connects to your WhatsApp account (via [whatsapp-web.js](https://wwebjs.dev/)) and automatically replies to incoming messages using an AI language model — currently powered by **Groq's `llama-3.3-70b-versatile`** model for fast, natural-sounding responses.
+whatsapp-ai-bot connects a personal WhatsApp account via Puppeteer/Chromium (whatsapp-web.js) and generates natural, conversational replies using the Groq API. It includes a Socket.IO-backed web dashboard, SQLite message and settings persistence, automatic initialization retries with stale lockfile cleanup, and Docker/PM2 deployment support.
 
-It comes with a simple local **web dashboard** to monitor the bot's connection status in real time.
+Features
 
----
+AI-Powered Auto-Replies: Responds to incoming WhatsApp text messages using Groq (llama-3.3-70b-versatile) with per-chat short-term conversation context, rate-limit (429) cooldown handling, and group/ignore-number controls.
 
-## ✨ Features
+Live Status Dashboard: Displays real-time QR codes, connection status, and incoming/outgoing message logs over Socket.IO.
 
-- 🤖 **AI-powered auto-replies** — incoming WhatsApp messages are answered using Groq's LLM, with a system prompt tuned to sound natural and human rather than robotic.
-- 📊 **Live status dashboard** — a lightweight web UI (served on `localhost:3000`) showing whether the bot is starting up, connected, or disconnected.
-- 🔐 **Persistent WhatsApp session** — logs in once via QR code scan; the session is cached locally so you don't need to re-scan on every restart.
-- 🗄️ **Local SQLite database** — stores bot state/logs via `db/bot.db`.
-- 🔁 **Automatic reconnect handling** — retries WhatsApp client initialization if the browser session fails or a lockfile is stale.
-- ⚙️ **Process management ready** — includes a PM2 `ecosystem.config` for running the bot as a background/managed process.
+Persistent WhatsApp Session & Lock Recovery: Uses LocalAuth and cleans up stale Chromium lockfiles (lockfile, Singleton*, DevToolsActivePort) before retrying initialization.
 
----
+SQLite Database: Stores bot settings and message history locally via better-sqlite3.
 
-## 🛠️ Tech Stack
+Deployment Ready: Includes a multi-stage-friendly Docker setup (with Chromium and better-sqlite3 build dependencies for Render) as well as local Node.js, Windows launcher, and PM2 support.
 
-- **Backend**: Node.js, [whatsapp-web.js](https://wwebjs.dev/) (Puppeteer-based WhatsApp Web client)
-- **AI**: Groq API (`llama-3.3-70b-versatile`)
-- **Database**: SQLite
-- **Frontend**: Plain HTML, CSS, JavaScript (served statically by the Node backend)
-- **Process management**: PM2 (optional, via `ecosystem.config`)
+Tech Stack
 
----
+Runtime: Node.js (v22 in Docker)
 
-## 📂 Project Structure
+WhatsApp Client: whatsapp-web.js + Puppeteer / Chromium
 
-```
+AI Model: Groq API (llama-3.3-70b-versatile)
+
+Database: SQLite (better-sqlite3)
+
+Frontend: HTML, CSS, JavaScript (Socket.IO)
+
+Process Management: Docker, PM2 (ecosystem.config.js), Windows batch launcher
+
+Project Structure
+
 chat-Bot/
 └── Backend/
-    ├── server.js              # Starts the dashboard + WhatsApp bot
-    ├── whatsapp.js            # Core WhatsApp client logic & AI reply handling
-    ├── db/
-    │   ├── db.js              # Database connection/setup
-    │   └── bot.db             # SQLite database file
-    ├── src/                   # (additional backend modules, if any)
-    ├── frontend/
-    │   ├── index.html         # Dashboard UI
-    │   ├── app.js             # Dashboard client-side logic (Socket.IO status updates)
-    │   └── style.css          # Dashboard styling
-    ├── ecosystem.config.js    # PM2 process configuration
-    ├── start-bot.cmd          # Windows one-click launcher
-    ├── diag-init.js           # Diagnostic/debugging script
-    ├── .env                   # Environment variables (GROQ_API_KEY, etc.) — not committed
-    └── .gitignore
-```
+    ├── Dockerfile
+    ├── .dockerignore
+    ├── server.js
+    ├── whatsapp.js
+    ├── ecosystem.config.js
+    ├── start-bot.cmd
+    ├── diag-init.js
+    ├── src/
+    │   └── db/
+    │       └── db.js
+    └── frontend/
+        ├── index.html
+        ├── app.js
+        └── style.css
 
----
 
-## ⚡ Setup & Run
+Setup & Run
 
-### 1. Clone the repository
-```bash
+1. Clone the repository
+
 git clone https://github.com/goswamibiswarup369-ops/chat-Bot.git
 cd chat-Bot/Backend
-```
 
-### 2. Install dependencies
-```bash
+
+2. Install dependencies
+
 npm install
-```
 
-### 3. Configure environment variables
-Create a `.env` file in the `Backend` folder with:
-```
+
+3. Configure environment variables
+
+Create a .env file inside Backend/ (or set them in your hosting provider):
+
 GROQ_API_KEY=your_groq_api_key_here
-```
+PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
+WWEBJS_AUTH_PATH=./session
 
-### 4. Start the bot
-**Windows (one-click):**
-Double-click `start-bot.cmd`
 
-**Command line:**
-```bash
-node server.js
-```
+4. Start the bot
 
-### 5. Connect WhatsApp
-Open `http://localhost:3000` in your browser and scan the QR code with WhatsApp on your phone:
-**WhatsApp → Settings → Linked Devices → Link a Device**
+Command line: node server.js
 
----
+Windows (one-click): Run start-bot.cmd
 
-## ⚠️ Notes
+PM2: Use ecosystem.config.js
 
-- This bot uses your **personal WhatsApp account** via WhatsApp Web — it is not an official WhatsApp Business API integration. Use responsibly and in accordance with WhatsApp's Terms of Service.
-- Session and cache data (`session/`, `.wwebjs_cache*`) are excluded from version control via `.gitignore` and regenerate automatically on first run.
-- Requires a valid Groq API key to generate AI replies.
+5. Connect WhatsApp
 
----
+Open https://whatsapp-ai-bot-1-5gds.onrender.com (when deployed) or your local dashboard URL, then scan the QR code under WhatsApp -> Settings -> Linked Devices -> Link a Device.
 
-## 📄 License
+Notes & Limitations
 
-This project is currently unlicensed / all rights reserved by the author. Feel free to reach out via GitHub with questions or feedback.
+This project automates WhatsApp Web rather than using the official WhatsApp Business API.
+
+On ephemeral free-tier hosts (such as Render's 512 MB RAM tier), restarts or redeploys can clear local session files and require re-scanning the QR code, and memory limits can cause restarts under heavy load.
+
+Keep .env, SQLite files, and session/cache directories (session/, .wwebjs_cache*) out of version control.
+
+License
+
+All rights reserved by the author unless a license file is added to the repository.
