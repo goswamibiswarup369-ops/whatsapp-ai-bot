@@ -68,34 +68,48 @@ console.log(
   `[${new Date().toISOString()}] Resolved Chrome path: ${chromePath || "(none - using Puppeteer default)"}`,
 );
 
+const puppeteerArgs = [
+  "--no-sandbox",
+  "--disable-setuid-sandbox",
+  "--disable-dev-shm-usage",
+  "--disable-gpu",
+  "--no-zygote",
+  "--disable-extensions",
+  "--disable-background-networking",
+  "--disable-default-apps",
+  "--disable-sync",
+  "--disable-translate",
+  "--hide-scrollbars",
+  "--metrics-recording-only",
+  "--mute-audio",
+  "--no-first-run",
+  "--safebrowsing-disable-auto-download",
+  "--js-flags=--max-old-space-size=256",
+];
+
+const authDataPath = process.env.WWEBJS_AUTH_PATH || "./session";
+
 const client = new Client({
-  authStrategy: new LocalAuth({ dataPath: "./session" }),
+  authStrategy: new LocalAuth({ dataPath: authDataPath }),
   puppeteer: {
     headless: true,
     executablePath: chromePath,
-    args: [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-dev-shm-usage",
-      "--no-zygote",
-      "--single-process",
-    ],
+    args: puppeteerArgs,
+    timeout: 60000,
+  },
+  webVersionCache: {
+    type: "remote",
+    remotePath:
+      "https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/{version}.html",
   },
 });
 
 const ts = () => new Date().toISOString();
 
 // Session folder used by LocalAuth (relative to this file).
-const SESSION_DIR = path.join(__dirname, "session", "session");
+const SESSION_DIR = path.join(__dirname, authDataPath, "session");
 
 // ---------- stale session lock cleanup ----------
-// Chrome/Puppeteer writes `lockfile`/`Singleton*`/`DevToolsActivePort` into the
-// profile folder while it is running. If the bot is killed hard (Task Scheduler
-// kill, blue screen, forced close), those files can be left behind and the next
-// start fails with:
-//   Error: The browser is already running for ...\session\session.
-// We remove the leftover lock files before every launch so a stale lock never
-// blocks a fresh start. Only removes lock/singleton files - never the auth data.
 function cleanupStaleSession() {
   if (!fs.existsSync(SESSION_DIR)) return;
   const stale = [
@@ -121,10 +135,6 @@ function cleanupStaleSession() {
 }
 
 // ---------- orphaned Chrome cleanup (Windows) ----------
-// If a previous bot run died without closing Chrome, an orphaned chrome.exe may
-// still be holding the session folder (which also causes "browser is already
-// running"). We kill ONLY chrome processes whose command line references the
-// bot's session folder - never the user's own browsing browser.
 function killOrphanedChrome() {
   if (process.platform !== "win32") return;
   try {
@@ -202,8 +212,6 @@ client.on("message", async (msg) => {
       `[${ts()}] incoming message received from ${msg.from}: ${String(body).slice(0, 60)}`,
     );
 
-    // Non-text messages (media, reactions, location, etc.) are not handled.
-    // Also skip empty messages (common from @lid linked-device pings).
     if (msg.type !== "chat" || !body) return;
 
     const senderNumber = msg.from.split("@")[0];
@@ -211,8 +219,6 @@ client.on("message", async (msg) => {
     const isGroup =
       msg.from.endsWith("@g.us") || msg.from.endsWith("@newsletter");
 
-    // getChat() can throw for @lid contacts / unavailable chats; don't let it
-    // kill message logging. Fall back to senderNumber when it fails.
     let chat = null;
     try {
       chat = await msg.getChat();
@@ -222,8 +228,6 @@ client.on("message", async (msg) => {
 
     const chatName = (chat && (chat.name || chat.contactName)) || senderNumber;
 
-    // Always log incoming text messages so the dashboard shows live messages,
-    // regardless of whether the bot is enabled or allowed to reply in groups.
     logMessage(msg.from, chatName, "incoming", body);
     bus.emit("message_logged", {
       chat_id: msg.from,
@@ -233,7 +237,6 @@ client.on("message", async (msg) => {
     });
     console.log(`[${ts()}] logged incoming from ${chatName}`);
 
-    // ---------- AI reply logic (separate from logging) ----------
     if (getSetting("bot_enabled") !== "true") return;
 
     const replyInGroups = getSetting("reply_in_groups") === "true";
@@ -247,7 +250,6 @@ client.on("message", async (msg) => {
 
     const reply = await getAIReply(msg.from, body);
 
-    // Try to show typing indicator — safe even if chat is null (@lid contacts)
     if (chat && typeof chat.sendStateTyping === "function") {
       try {
         await chat.sendStateTyping();
@@ -255,12 +257,6 @@ client.on("message", async (msg) => {
     }
     await new Promise((r) => setTimeout(r, 800 + Math.random() * 800));
 
-    // ----- send the reply -----
-    // @lid contacts: sending directly to the lid id throws a minified page error
-    // ("r") with no text — that is the "Error handling WhatsApp message: r" seen
-    // in the logs. WhatsApp's own helper resolves the real phone number for a lid
-    // id, and sending to that number works reliably. Fall back to the original id
-    // (with the quote) if resolution fails.
     let sendTarget = msg.from;
     let sendChat = msg.from;
     if (isLid && typeof client.getContactLidAndPhone === "function") {
@@ -305,9 +301,6 @@ async function getAIReply(chatId, userMessage) {
   const systemPrompt = getSetting("system_prompt");
   const history = conversationHistory.get(chatId) || [];
 
-  // Build the messages array for the OpenAI-compatible Groq API.
-  // Groq's hosted models are heavily system-prompt driven, so we put the
-  // personality + the conversation history into the system message.
   const messages = [
     {
       role: "system",
@@ -318,7 +311,6 @@ async function getAIReply(chatId, userMessage) {
     },
   ];
 
-  // Include the last few turns of conversation for context/coherence.
   for (const entry of history) {
     messages.push({ role: entry.role, content: entry.content });
   }
@@ -328,7 +320,6 @@ async function getAIReply(chatId, userMessage) {
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      // If we've hit a 429 recently, wait out the cooldown first
       const elapsed = Date.now() - last429Time;
       if (last429Time > 0 && elapsed < COOLDOWN_MS) {
         const wait = COOLDOWN_MS - elapsed;
@@ -391,7 +382,6 @@ async function getAIReply(chatId, userMessage) {
         await new Promise((r) => setTimeout(r, wait));
         continue;
       }
-      // Non-rate-limit error — bail out
       console.warn(
         `[${ts()}] Groq error (attempt ${attempt + 1}): ${err.message.slice(0, 120)}`,
       );
@@ -399,7 +389,6 @@ async function getAIReply(chatId, userMessage) {
     }
   }
 
-  // All attempts exhausted — return a polite, human-sounding fallback
   console.error(
     `[${ts()}] All Groq attempts failed. Last error: ${lastError ? lastError.message : "unknown"}`,
   );
@@ -407,9 +396,6 @@ async function getAIReply(chatId, userMessage) {
 }
 
 // ---------- start with lock recovery ----------
-// Attempt initialize() up to MAX_INIT_ATTEMPTS times. The most common failure is
-// the Puppeteer "browser is already running" lock error, which we recover from
-// by cleaning stale session files / orphaned Chrome and retrying after a pause.
 const MAX_INIT_ATTEMPTS = 5;
 const INIT_RETRY_DELAY_MS = 3000;
 
@@ -430,13 +416,9 @@ function initializeWithRetry(attempt) {
   );
 
   client.initialize().catch((err) => {
-    // NEVER let a client.init failure crash the whole server (that's what
-    // killed today's dashboard with an "auth timeout" unhandled rejection).
     const reason = (err && err.message) || String(err);
     console.error(`[${ts()}] WhatsApp client failed to initialize: ${reason}`);
 
-    // The "browser is already running" error means the session folder is still
-    // locked (another instance or an orphaned Chrome). Retry after cleanup.
     const isLockError =
       reason.toLowerCase().includes("browser is already running") ||
       reason.toLowerCase().includes("lockfile") ||
@@ -458,8 +440,6 @@ function initializeWithRetry(attempt) {
       reason.toLowerCase().includes("auth") ||
       reason.toLowerCase().includes("timeout")
     ) {
-      // Invalid/expired session — schedule a clean restart so a fresh QR is
-      // generated instead of the process dying silently.
       console.log(
         `[${ts()}] Session likely invalid — restarting client in 5s to regenerate QR...`,
       );
@@ -475,9 +455,6 @@ function initializeWithRetry(attempt) {
 }
 
 // ---------- graceful shutdown ----------
-// Close the Chrome browser cleanly so we don't leave an orphaned Chrome process
-// holding the session folder (root cause of the next "browser is already
-// running" error). Called from server.js on SIGINT/SIGTERM.
 async function shutdown() {
   try {
     if (client.pupBrowser) {
