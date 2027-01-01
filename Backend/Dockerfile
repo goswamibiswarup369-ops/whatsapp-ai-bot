@@ -1,10 +1,13 @@
 FROM node:22-bookworm-slim
 
-# Install Chromium and required runtime libraries for Puppeteer / whatsapp-web.js
+# Install Chromium, build tools (for better-sqlite3 / node-gyp), and runtime libraries
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium \
     ca-certificates \
     fonts-liberation \
+    python3 \
+    make \
+    g++ \
     libasound2 \
     libatk-bridge2.0-0 \
     libatk1.0-0 \
