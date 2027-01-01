@@ -1,0 +1,8 @@
+node_modules
+Backend/node_modules
+Backend/session
+Backend/.wwebjs_cache
+Backend/.cache
+Backend/*.db
+.git
+.env
